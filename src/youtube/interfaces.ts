@@ -1,4 +1,3 @@
-/// <reference types="youtube" />
 import type { LinearGain } from "../audio";
 import type { DurationSeconds, Output, Player } from "../core";
 
