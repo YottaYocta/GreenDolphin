@@ -25,7 +25,7 @@ const DRIFT = 0.4;
 const SEEK_TIMEOUT = 3;
 const END_MARGIN = 0.25;
 const SCRUB_INTERVAL = 0.15;
-const SCRUB_LOOP = 0.6;
+const SCRUB_LOOP = 0.5;
 
 export const embed: YouTube["embed"] = (host, videoId, { onReady, onError }) => {
   const el = host.appendChild(document.createElement("div"));
@@ -88,7 +88,7 @@ class EmbedOutput implements YouTubeOutput {
           this.seekTo(position);
           this.yt.playVideo();
         }
-        this.pending = setTimeout(playAtPointer, SCRUB_INTERVAL * 1000);
+        this.pending = setTimeout(playAtPointer, Math.min(SCRUB_INTERVAL, SCRUB_LOOP - (this.now() - this.seek!.at)) * 1000);
       };
       if (modeChanged) playAtPointer();
     } else if (modeChanged || !core.continues(prev!, p)) {
