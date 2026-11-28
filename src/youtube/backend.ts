@@ -24,7 +24,7 @@ const describeError = (code: YT.PlayerError) => {
 const DRIFT = 0.4;
 const SEEK_TIMEOUT = 3;
 const END_MARGIN = 0.25;
-const SCRUB_INTERVAL = 0.15;
+const SCRUB_INTERVAL = 0.3;
 const SCRUB_LOOP = 0.5;
 
 export const embed: YouTube["embed"] = (host, videoId, { onReady, onError }) => {
