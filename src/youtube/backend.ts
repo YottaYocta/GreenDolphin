@@ -84,13 +84,16 @@ class EmbedOutput implements YouTubeOutput {
     this.last = p;
     clearTimeout(this.settle);
     const modeChanged = !prev || prev.mode !== p.mode;
-    if (modeChanged || !core.continues(prev!, p)) {
-      const seek = () => {
-        const target = core.positionAt(p, this.now());
-        if (modeChanged || Math.abs(this.yt.getCurrentTime() - target) > DRIFT) this.seekTo(target);
+    if (p.mode === "scrubbing") {
+      const audition = () => {
+        this.seekTo(p.anchorPosition);
+        this.yt.playVideo();
       };
-      if (p.mode === "scrubbing" && !modeChanged) this.settle = setTimeout(seek, SCRUB_SETTLE * 1000);
-      else seek();
+      if (modeChanged) audition();
+      else this.settle = setTimeout(audition, SCRUB_SETTLE * 1000);
+    } else if (modeChanged || !core.continues(prev!, p)) {
+      const target = core.positionAt(p, this.now());
+      if (modeChanged || Math.abs(this.yt.getCurrentTime() - target) > DRIFT) this.seekTo(target);
       if (modeChanged && p.mode === "playing") this.yt.playVideo();
       else if (modeChanged) {
         this.pausedAt = this.now();
@@ -121,7 +124,7 @@ class EmbedOutput implements YouTubeOutput {
 
   stateChanged(state: YTPlayerState) {
     const player = this.player;
-    if (!player) return;
+    if (!player || this.last?.mode === "scrubbing") return;
     const playing = player.getState().playState === "playing";
     if (state === YT_ENDED && this.last?.mode === "playing" && this.last.loopWraps) {
       this.seekTo(this.last.loop.start);
