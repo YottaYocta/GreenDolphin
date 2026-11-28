@@ -1,8 +1,8 @@
 import { core, type ClockSeconds, type DurationSeconds, type Playback, type Player, type RecordingSeconds } from "../core";
 import type { LinearGain } from "../audio";
-import type { YouTube, YouTubeOutput, YTErrorCode, YTNamespace, YTPlayer, YTPlayerState } from "./interfaces";
+import type { YouTube, YouTubeOutput } from "./interfaces";
 
-let api: Promise<YTNamespace> | null = null;
+let api: Promise<typeof YT> | null = null;
 const loadApi = () =>
   (api ??= new Promise((resolve, reject) => {
     if (window.YT?.Player) return resolve(window.YT);
@@ -14,23 +14,22 @@ const loadApi = () =>
     document.head.appendChild(Object.assign(document.createElement("script"), { src: "https://www.youtube.com/iframe_api", onerror }));
   }));
 
-const describeError = (code: YTErrorCode) => {
+const describeError = (code: YT.PlayerError) => {
   if (code === 2) return "That video link looks invalid.";
   if (code === 100) return "This video was removed or is private.";
   if (code === 101 || code === 150) return "The owner of this video doesn't allow it to be played outside YouTube.";
   return "This video couldn't be played.";
 };
 
-const YT_ENDED = 0;
-const YT_PLAYING = 1;
-const YT_PAUSED = 2;
 const DRIFT = 0.4;
 const SEEK_TIMEOUT = 3;
 const END_MARGIN = 0.25;
+const SCRUB_INTERVAL = 0.15;
+const SCRUB_LOOP = 0.5;
 
 export const embed: YouTube["embed"] = (host, videoId, { onReady, onError }) => {
   const el = host.appendChild(document.createElement("div"));
-  let yt: YTPlayer | null = null;
+  let yt: YT.Player | null = null;
   let output: EmbedOutput | null = null;
   let disposed = false;
   const start = () => yt && !output && !disposed && yt.getDuration() > 0 && onReady((output = new EmbedOutput(yt)));
@@ -66,9 +65,10 @@ class EmbedOutput implements YouTubeOutput {
   private last: Playback | null = null;
   private seek: { position: RecordingSeconds; at: ClockSeconds } | null = null;
   private pausedAt = -Infinity;
-  private readonly yt: YTPlayer;
+  private pending?: ReturnType<typeof setTimeout>;
+  private readonly yt: YT.Player;
 
-  constructor(yt: YTPlayer) {
+  constructor(yt: YT.Player) {
     this.yt = yt;
     this.duration = yt.getDuration();
   }
@@ -80,9 +80,19 @@ class EmbedOutput implements YouTubeOutput {
   render(p: Playback) {
     const prev = this.last;
     this.last = p;
-    if (p.mode === "scrubbing") return;
     const modeChanged = !prev || prev.mode !== p.mode;
-    if (modeChanged || !core.continues(prev!, p)) {
+    if (p.mode === "scrubbing") {
+      const playAtPointer = () => {
+        const position = this.last!.anchorPosition;
+        if (position !== this.seek?.position || this.now() - this.seek.at >= SCRUB_LOOP) {
+          this.seekTo(position);
+          this.yt.playVideo();
+        }
+        this.pending = setTimeout(playAtPointer, Math.min(SCRUB_INTERVAL, SCRUB_LOOP - (this.now() - this.seek!.at)) * 1000);
+      };
+      if (modeChanged) playAtPointer();
+    } else if (modeChanged || !core.continues(prev!, p)) {
+      this.pending = void clearTimeout(this.pending);
       const target = core.positionAt(p, this.now());
       if (modeChanged || Math.abs(this.yt.getCurrentTime() - target) > DRIFT) this.seekTo(target);
       if (modeChanged && p.mode === "playing") this.yt.playVideo();
@@ -108,23 +118,24 @@ class EmbedOutput implements YouTubeOutput {
     tick();
     return () => {
       cancelAnimationFrame(raf);
+      clearTimeout(this.pending);
       this.player = null;
     };
   }
 
-  stateChanged(state: YTPlayerState) {
+  stateChanged(state: YT.PlayerState) {
     const player = this.player;
-    if (!player) return;
+    if (!player || this.last?.mode === "scrubbing") return;
     const playing = player.getState().playState === "playing";
-    if (state === YT_ENDED && this.last?.mode === "playing" && this.last.loopWraps) {
+    if (state === YT.PlayerState.ENDED && this.last?.mode === "playing" && this.last.loopWraps) {
       this.seekTo(this.last.loop.start);
       return this.yt.playVideo();
     }
-    if (state === YT_PLAYING && !playing) {
+    if (state === YT.PlayerState.PLAYING && !playing) {
       if (this.now() - this.pausedAt < SEEK_TIMEOUT) return this.yt.pauseVideo();
       player.dispatch({ type: "move", position: this.yt.getCurrentTime() });
       if (player.getState().playState !== "playing") player.dispatch({ type: "toggle-play" });
-    } else if (state === YT_PAUSED && playing) {
+    } else if (state === YT.PlayerState.PAUSED && playing) {
       if (this.seeking(this.yt.getCurrentTime()) || this.now() - this.pausedAt < SEEK_TIMEOUT) return this.yt.playVideo();
       player.dispatch({ type: "toggle-play" });
     }

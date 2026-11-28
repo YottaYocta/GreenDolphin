@@ -1,37 +1,9 @@
 import type { LinearGain } from "../audio";
-import type { DurationSeconds, Output, Player, RecordingSeconds, SpeedRatio } from "../core";
-
-export type YTPlayerState = number;
-export type YTErrorCode = number;
-
-export interface YTPlayer {
-  playVideo(): void;
-  pauseVideo(): void;
-  seekTo(position: RecordingSeconds, allowSeekAhead: boolean): void;
-  getCurrentTime(): RecordingSeconds;
-  getDuration(): DurationSeconds;
-  setPlaybackRate(rate: SpeedRatio): void;
-  setVolume(volumePercent: number): void;
-  destroy(): void;
-}
-
-export interface YTPlayerOptions {
-  videoId: string;
-  playerVars: Record<string, number>;
-  events: {
-    onReady: (e: { target: YTPlayer }) => void;
-    onStateChange: (e: { data: YTPlayerState }) => void;
-    onError: (e: { data: YTErrorCode }) => void;
-  };
-}
-
-export interface YTNamespace {
-  Player: new (host: HTMLElement, options: YTPlayerOptions) => YTPlayer;
-}
+import type { DurationSeconds, Output, Player } from "../core";
 
 declare global {
   interface Window {
-    YT?: YTNamespace;
+    YT?: typeof YT;
     onYouTubeIframeAPIReady?: () => void;
   }
 }
