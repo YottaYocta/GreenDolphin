@@ -27,6 +27,7 @@ const YT_PAUSED = 2;
 const DRIFT = 0.4;
 const SEEK_TIMEOUT = 3;
 const END_MARGIN = 0.25;
+const SCRUB_INTERVAL = 0.15;
 
 export const embed: YouTube["embed"] = (host, videoId, { onReady, onError }) => {
   const el = host.appendChild(document.createElement("div"));
@@ -66,6 +67,7 @@ class EmbedOutput implements YouTubeOutput {
   private last: Playback | null = null;
   private seek: { position: RecordingSeconds; at: ClockSeconds } | null = null;
   private pausedAt = -Infinity;
+  private pending?: ReturnType<typeof setTimeout>;
   private readonly yt: YTPlayer;
 
   constructor(yt: YTPlayer) {
@@ -80,9 +82,17 @@ class EmbedOutput implements YouTubeOutput {
   render(p: Playback) {
     const prev = this.last;
     this.last = p;
-    if (p.mode === "scrubbing") return;
     const modeChanged = !prev || prev.mode !== p.mode;
-    if (modeChanged || !core.continues(prev!, p)) {
+    if (p.mode === "scrubbing") {
+      const audition = () => {
+        this.pending = undefined;
+        this.seekTo(this.last!.anchorPosition);
+        this.yt.playVideo();
+      };
+      if (modeChanged) audition();
+      else this.pending ??= setTimeout(audition, SCRUB_INTERVAL * 1000);
+    } else if (modeChanged || !core.continues(prev!, p)) {
+      this.pending = void clearTimeout(this.pending);
       const target = core.positionAt(p, this.now());
       if (modeChanged || Math.abs(this.yt.getCurrentTime() - target) > DRIFT) this.seekTo(target);
       if (modeChanged && p.mode === "playing") this.yt.playVideo();
@@ -108,13 +118,14 @@ class EmbedOutput implements YouTubeOutput {
     tick();
     return () => {
       cancelAnimationFrame(raf);
+      clearTimeout(this.pending);
       this.player = null;
     };
   }
 
   stateChanged(state: YTPlayerState) {
     const player = this.player;
-    if (!player) return;
+    if (!player || this.last?.mode === "scrubbing") return;
     const playing = player.getState().playState === "playing";
     if (state === YT_ENDED && this.last?.mode === "playing" && this.last.loopWraps) {
       this.seekTo(this.last.loop.start);
