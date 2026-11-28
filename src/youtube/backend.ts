@@ -82,9 +82,15 @@ class EmbedOutput implements YouTubeOutput {
     const modeChanged = !prev || prev.mode !== p.mode;
     if (p.mode === "scrubbing") {
       const playAtPointer = () => {
-        this.pending = undefined;
-        this.seekTo(this.last!.anchorPosition);
+        const position = this.last!.anchorPosition;
+        if (position === this.seek?.position) {
+          this.pending = undefined;
+          this.pausedAt = this.now();
+          return this.yt.pauseVideo();
+        }
+        this.seekTo(position);
         this.yt.playVideo();
+        this.pending = setTimeout(playAtPointer, SCRUB_INTERVAL * 1000);
       };
       if (modeChanged) playAtPointer();
       else this.pending ??= setTimeout(playAtPointer, SCRUB_INTERVAL * 1000);
